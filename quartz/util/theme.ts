@@ -132,33 +132,36 @@ export async function processGoogleFonts(
   const fontSourceRegex =
     /url\((https:\/\/fonts.gstatic.com\/[^)]+?)\)\s*format\('(\w+?)'\);/g
   const fontFiles: GoogleFontFile[] = []
-  let processedStylesheet = stylesheet
+  const seenFilenames = new Set<string>()
 
-  let match
-  while ((match = fontSourceRegex.exec(stylesheet)) !== null) {
-    const url = match[1]
-    const extension = fontMimeMap[match[2].toLowerCase()]
-    // keep the full basename (minus its final extension): unicode-range slice
-    // URLs differ only in an inner ".N" part, e.g. k3kXo…VH8V.4.woff2 vs .5.woff2,
-    // so stopping at the first "." would collapse every slice into one file.
-    // subset requests return /l/font?kit=<hash>.<ext> instead — name those by
-    // the kit hash, or every subset collapses to the same file
-    const kitName = url.split("kit=")[1]?.split(/[.&]/)[0]
-    const filename =
-      kitName ??
-      url
-        .split("/")
-        .pop()!
-        .split("?")[0]
-        .replace(/\.[^.]+$/, "")
-    // index.css sits at the site root, so a relative URL works in dev and prod
-    const staticUrl = `./static/fonts/${filename}.${extension}`
+  const processedStylesheet = stylesheet.replace(
+    fontSourceRegex,
+    (match, url: string, format: string) => {
+      const extension = fontMimeMap[format.toLowerCase()]
+      // keep the full basename (minus its final extension): unicode-range slice
+      // URLs differ only in an inner ".N" part, e.g. k3kXo…VH8V.4.woff2 vs .5.woff2,
+      // so stopping at the first "." would collapse every slice into one file.
+      // subset requests return /l/font?kit=<hash>.<ext> instead — name those by
+      // the kit hash, or every subset collapses to the same file
+      const kitName = url.split("kit=")[1]?.split(/[.&]/)[0]
+      const filename =
+        kitName ??
+        url
+          .split("/")
+          .pop()!
+          .split("?")[0]
+          .replace(/\.[^.]+$/, "")
+      // index.css sits at the site root, so a relative URL works in dev and prod
+      const staticUrl = `./static/fonts/${filename}.${extension}`
 
-    processedStylesheet = processedStylesheet.replaceAll(url, staticUrl)
-    if (!fontFiles.some((f) => f.filename === filename)) {
-      fontFiles.push({ url, filename, extension })
-    }
-  }
+      if (!seenFilenames.has(filename)) {
+        seenFilenames.add(filename)
+        fontFiles.push({ url, filename, extension })
+      }
+
+      return match.replace(url, () => staticUrl)
+    },
+  )
 
   return { processedStylesheet, fontFiles }
 }
